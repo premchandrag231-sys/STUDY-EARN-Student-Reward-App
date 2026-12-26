@@ -5,7 +5,7 @@ import { useApp } from '../../context/AppContext';
 type Mode = 'login' | 'register' | 'recover';
 
 export function AuthModal({ onClose }: { onClose: () => void }) {
-  const { language, login, register, recoverPassword, switchDemoRole } = useApp();
+  const { language, login, register, recoverPassword } = useApp();
   const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -237,35 +237,6 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                   : 'Update Password'}
           </button>
         </form>
-
-        {/* Quick Demo Access */}
-        <div className="pt-3 border-t border-slate-800 space-y-2">
-          <p className="text-[11px] text-slate-400 text-center">
-            {language === 'hi' ? 'तुरंत डेमो अनुभव के लिए:' : 'Quick demo preview:'}
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                switchDemoRole('student');
-                onClose();
-              }}
-              className="btn-3d-navy rounded-xl py-2 text-xs cursor-pointer"
-            >
-              {language === 'hi' ? 'डेमो छात्र' : 'Demo Student'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                switchDemoRole('admin');
-                onClose();
-              }}
-              className="btn-3d-violet rounded-xl py-2 text-xs cursor-pointer"
-            >
-              {language === 'hi' ? 'डेमो एडमिन' : 'Demo Admin'}
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );

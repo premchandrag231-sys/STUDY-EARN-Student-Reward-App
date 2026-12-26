@@ -9,7 +9,7 @@ interface ProfileViewProps {
 }
 
 export function ProfileView({ onNavigate, onOpenAuth }: ProfileViewProps) {
-  const { currentUser, language, updateProfile, switchDemoRole, logout } = useApp();
+  const { currentUser, language, updateProfile, logout } = useApp();
   const [name, setName] = useState(currentUser?.name ?? '');
   const [alias, setAlias] = useState(currentUser?.publicAlias ?? '');
   const [grade, setGrade] = useState(currentUser?.grade ?? '');
@@ -82,44 +82,31 @@ export function ProfileView({ onNavigate, onOpenAuth }: ProfileViewProps) {
         </div>
       </div>
 
-      {/* Role Switcher for Demo Exploration */}
-      <div className="surface-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Shield className="w-5 h-5 text-violet-300 shrink-0" />
-          <div className="text-xs sm:text-sm">
-            <p className="font-semibold text-white">
-              {language === 'hi' ? 'डेमो भूमिका नियंत्रण (स्थानीय परीक्षण)' : 'Demo Role Switch (Local Preview)'}
-            </p>
-            <p className="text-slate-400">
-              {language === 'hi'
-                ? 'छात्र व एडमिन पैनल दोनों की जाँच करने हेतु भूमिका बदलें।'
-                : 'Switch between student and admin dashboards anytime.'}
-            </p>
+      {/* Admin Panel shortcut visible ONLY to authenticated admin */}
+      {currentUser.role === 'admin' && (
+        <div className="surface-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-violet-500/35">
+          <div className="flex items-center gap-3">
+            <Shield className="w-5 h-5 text-amber-300 shrink-0" />
+            <div className="text-xs sm:text-sm">
+              <p className="font-semibold text-white">
+                {language === 'hi' ? 'प्रशासक पैनल (पासवर्ड सुरक्षित)' : 'Admin Panel (Password Protected)'}
+              </p>
+              <p className="text-slate-400">
+                {language === 'hi'
+                  ? 'एडमिन पैनल खोलने के लिए पुनः पासवर्ड सत्यापन आवश्यक है।'
+                  : 'Password verification is required before opening Admin Panel.'}
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              switchDemoRole('student');
-              onNavigate('home');
-            }}
-            className={`rounded-xl px-4 py-2 text-xs cursor-pointer ${currentUser.role === 'student' ? 'btn-3d-gold' : 'btn-3d-navy'}`}
+            onClick={() => onNavigate('admin')}
+            className="btn-3d-violet rounded-xl px-4 py-2 text-xs whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {language === 'hi' ? 'छात्र' : 'Student'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              switchDemoRole('admin');
-              onNavigate('admin');
-            }}
-            className={`rounded-xl px-4 py-2 text-xs cursor-pointer ${currentUser.role === 'admin' ? 'btn-3d-violet' : 'btn-3d-navy'}`}
-          >
-            {language === 'hi' ? 'एडमिन पैनल' : 'Admin Panel'}
+            {language === 'hi' ? 'एडमिन पैनल खोलें' : 'Open Admin Panel'}
           </button>
         </div>
-      </div>
+      )}
 
       {/* Profile & Guardian Controls Form */}
       <form onSubmit={handleSave} className="surface-card rounded-3xl p-6 space-y-6">

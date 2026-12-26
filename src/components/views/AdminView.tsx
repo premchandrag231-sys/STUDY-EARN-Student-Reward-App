@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   GraduationCap,
   IndianRupee,
+  KeyRound,
+  Lock,
   Plus,
   ShieldAlert,
   Trash2,
@@ -18,7 +20,7 @@ import type { ApplicationStatus, Difficulty } from '../../types';
 
 type AdminTab = 'overview' | 'payouts' | 'students' | 'content' | 'scholarships' | 'security' | 'sponsors';
 
-export function AdminView() {
+export function AdminView({ onGoHome }: { onGoHome?: () => void }) {
   const {
     currentUser,
     accounts,
@@ -41,10 +43,19 @@ export function AdminView() {
     toggleSponsorVerified,
     adminProcessWithdrawal,
     adminGrantVerifiedCash,
-    switchDemoRole,
+    adminUnlocked,
+    verifyAdminPassword,
+    lockAdminPanel,
+    changeAdminPassword,
   } = useApp();
 
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [adminAuthError, setAdminAuthError] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [currPassInput, setCurrPassInput] = useState('');
+  const [newPassInput, setNewPassInput] = useState('');
+  const [passChangeError, setPassChangeError] = useState('');
   const [utrInputs, setUtrInputs] = useState<Record<string, string>>({});
   const [failReasons, setFailReasons] = useState<Record<string, string>>({});
   const [grantStudentId, setGrantStudentId] = useState<string>('');
@@ -73,22 +84,83 @@ export function AdminView() {
   const [spFocus, setSpFocus] = useState('');
   const [spFund, setSpFund] = useState(100000);
 
-  // Admin gate
+  // Strict Role Gate — normal users cannot see or unlock Admin Panel
   if (!currentUser || currentUser.role !== 'admin') {
     return (
-      <div className="surface-card-elevated rounded-3xl p-8 max-w-xl mx-auto text-center space-y-4">
-        <ShieldAlert className="w-10 h-10 text-amber-300 mx-auto" />
-        <h2 className="text-2xl font-bold text-white">एडमिन पैनल (प्रशासक पहुंच)</h2>
+      <div className="surface-card-elevated rounded-3xl p-8 max-w-md mx-auto text-center space-y-4">
+        <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
+        <h2 className="text-2xl font-bold text-white">पहुँच प्रतिबंधित (Access Denied)</h2>
         <p className="text-sm text-slate-300">
-          प्रबंधन सुविधाओं (छात्र खाते, प्रश्न जोड़ना, छात्रवृत्ति समीक्षा, संदिग्ध गतिविधि और प्रायोजक) तक पहुँचने के लिए एडमिन डेमो मोड सक्रिय करें।
+          यह अनुभाग केवल अधिकृत प्रशासकों (Admin) के लिए है। सामान्य उपयोगकर्ताओं के लिए डेमो या सीधी पहुँच उपलब्ध नहीं है।
         </p>
-        <button
-          type="button"
-          onClick={() => switchDemoRole('admin')}
-          className="btn-3d-violet rounded-xl px-6 py-3 text-sm cursor-pointer"
-        >
-          एडमिन डैशबोर्ड खोलें
-        </button>
+        {onGoHome && (
+          <button
+            type="button"
+            onClick={onGoHome}
+            className="btn-3d-navy rounded-xl px-6 py-2.5 text-sm cursor-pointer"
+          >
+            होम पर लौटें
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // Secondary Password Verification Gate inside Admin Panel
+  if (!adminUnlocked) {
+    const handleUnlock = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setAdminAuthError('');
+      setVerifying(true);
+      try {
+        const res = await verifyAdminPassword(adminPasswordInput);
+        if (!res.ok) {
+          setAdminAuthError(res.error ?? 'पासवर्ड सत्यापन असफल।');
+        } else {
+          setAdminPasswordInput('');
+        }
+      } finally {
+        setVerifying(false);
+      }
+    };
+
+    return (
+      <div className="surface-card-elevated rounded-3xl p-8 max-w-md mx-auto space-y-5 animate-view-in">
+        <div className="text-center space-y-2">
+          <div className="w-14 h-14 rounded-2xl bg-violet-600/20 border border-violet-400/40 flex items-center justify-center mx-auto">
+            <Lock className="w-7 h-7 text-amber-300" />
+          </div>
+          <h2 className="text-2xl font-bold text-white">एडमिन पासवर्ड सत्यापन</h2>
+          <p className="text-xs text-slate-300">
+            एडमिन पैनल और भुगतान स्वीकृति नियंत्रण खोलने के लिए अपना प्रशासक पासवर्ड दर्ज करें।
+          </p>
+        </div>
+
+        <form onSubmit={handleUnlock} className="space-y-4">
+          <input
+            type="password"
+            required
+            autoFocus
+            value={adminPasswordInput}
+            onChange={(e) => setAdminPasswordInput(e.target.value)}
+            placeholder="प्रशासक पासवर्ड दर्ज करें"
+            className="w-full rounded-xl bg-[#0D142E] border border-slate-700 focus:border-violet-400 focus:outline-none px-4 py-3 text-sm text-white"
+          />
+
+          {adminAuthError && (
+            <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">
+              {adminAuthError}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={verifying || !adminPasswordInput}
+            className="btn-3d-gold w-full rounded-xl py-3 text-sm cursor-pointer disabled:opacity-50"
+          >
+            {verifying ? 'सत्यापित हो रहा है...' : 'एडमिन पैनल अनलॉक करें'}
+          </button>
+        </form>
       </div>
     );
   }
@@ -184,10 +256,11 @@ export function AdminView() {
         </div>
         <button
           type="button"
-          onClick={() => switchDemoRole('student')}
-          className="btn-3d-navy rounded-xl px-4 py-2 text-xs cursor-pointer"
+          onClick={lockAdminPanel}
+          className="btn-3d-navy rounded-xl px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
         >
-          छात्र दृश्य पर लौटें
+          <Lock className="w-3.5 h-3.5 text-amber-300" />
+          पैनल लॉक करें
         </button>
       </div>
 
@@ -469,50 +542,100 @@ export function AdminView() {
         </div>
       )}
 
-      {/* Suspicious Activity Monitor */}
+      {/* Suspicious Activity Monitor & Change Admin Password */}
       {tab === 'security' && (
-        <div className="surface-card rounded-3xl p-6 space-y-4">
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-amber-300" />
-            संदिग्ध गतिविधि एवं एंटी-फ्रॉड निगरानी
-          </h2>
-          {fraudAlerts.length === 0 ? (
-            <p className="text-sm text-slate-400">कोई संदिग्ध गतिविधि दर्ज नहीं है।</p>
-          ) : (
-            <div className="space-y-3">
-              {fraudAlerts.map((al) => (
-                <div
-                  key={al.id}
-                  className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                    al.resolved ? 'bg-[#0D142E] border-slate-800 opacity-65' : 'bg-rose-500/10 border-rose-500/35'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <p className="font-semibold text-sm text-white">
-                      {al.reason} · <span className="text-amber-300">{al.studentAlias}</span>
-                    </p>
-                    <p className="text-xs text-slate-300">{al.details}</p>
-                    <p className="text-[11px] text-slate-400">
-                      गंभीरता: {al.severity.toUpperCase()} · {new Date(al.timestamp).toLocaleString('hi-IN')}
-                    </p>
+        <div className="space-y-6">
+          <div className="surface-card rounded-3xl p-6 space-y-4">
+            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-amber-300" />
+              संदिग्ध गतिविधि एवं एंटी-फ्रॉड निगरानी
+            </h2>
+            {fraudAlerts.length === 0 ? (
+              <p className="text-sm text-slate-400">कोई संदिग्ध गतिविधि दर्ज नहीं है।</p>
+            ) : (
+              <div className="space-y-3">
+                {fraudAlerts.map((al) => (
+                  <div
+                    key={al.id}
+                    className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      al.resolved ? 'bg-[#0D142E] border-slate-800 opacity-65' : 'bg-rose-500/10 border-rose-500/35'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <p className="font-semibold text-sm text-white">
+                        {al.reason} · <span className="text-amber-300">{al.studentAlias}</span>
+                      </p>
+                      <p className="text-xs text-slate-300">{al.details}</p>
+                      <p className="text-[11px] text-slate-400">
+                        गंभीरता: {al.severity.toUpperCase()} · {new Date(al.timestamp).toLocaleString('hi-IN')}
+                      </p>
+                    </div>
+                    {al.resolved ? (
+                      <span className="text-xs text-emerald-400 inline-flex items-center gap-1 shrink-0">
+                        <CheckCircle2 className="w-4 h-4" /> हल किया गया
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => resolveFraudAlert(al.id)}
+                        className="btn-3d-navy rounded-xl px-4 py-2 text-xs shrink-0 cursor-pointer"
+                      >
+                        समीक्षित चिह्नित करें
+                      </button>
+                    )}
                   </div>
-                  {al.resolved ? (
-                    <span className="text-xs text-emerald-400 inline-flex items-center gap-1 shrink-0">
-                      <CheckCircle2 className="w-4 h-4" /> हल किया गया
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => resolveFraudAlert(al.id)}
-                      className="btn-3d-navy rounded-xl px-4 py-2 text-xs shrink-0 cursor-pointer"
-                    >
-                      समीक्षित चिह्नित करें
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setPassChangeError('');
+              const res = await changeAdminPassword(currPassInput, newPassInput);
+              if (!res.ok) {
+                setPassChangeError(res.error ?? 'पासवर्ड नहीं बदला जा सका।');
+              } else {
+                setCurrPassInput('');
+                setNewPassInput('');
+              }
+            }}
+            className="surface-card rounded-3xl p-6 space-y-4 max-w-lg"
+          >
+            <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <KeyRound className="w-5 h-5 text-violet-300" />
+              एडमिन पासवर्ड बदलें
+            </h3>
+            <p className="text-xs text-slate-400">
+              सुरक्षा के लिए कम से कम 8 अक्षरों का मजबूत पासवर्ड रखें (SHA-256 साल्टेड हैश में सुरक्षित)।
+            </p>
+            <input
+              type="password"
+              required
+              value={currPassInput}
+              onChange={(e) => setCurrPassInput(e.target.value)}
+              placeholder="वर्तमान एडमिन पासवर्ड"
+              className="w-full rounded-xl bg-[#0D142E] border border-slate-700 px-4 py-2.5 text-sm text-white focus:border-violet-400 focus:outline-none"
+            />
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={newPassInput}
+              onChange={(e) => setNewPassInput(e.target.value)}
+              placeholder="नया एडमिन पासवर्ड (न्यूनतम 8 अक्षर)"
+              className="w-full rounded-xl bg-[#0D142E] border border-slate-700 px-4 py-2.5 text-sm text-white focus:border-violet-400 focus:outline-none"
+            />
+            {passChangeError && (
+              <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">
+                {passChangeError}
+              </p>
+            )}
+            <button type="submit" className="btn-3d-violet rounded-xl px-5 py-2.5 text-sm cursor-pointer">
+              पासवर्ड अपडेट करें
+            </button>
+          </form>
         </div>
       )}
 

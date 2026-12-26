@@ -121,16 +121,20 @@ function AppShell() {
               : '100% Free Education & Gaming · Zero Entry Fees'}
           </span>
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('admin')}
-              className={`hover:text-white cursor-pointer transition-colors ${
-                activeTab === 'admin' ? 'text-amber-300 font-semibold' : ''
-              }`}
-            >
-              {language === 'hi' ? 'एडमिन पैनल' : 'Admin Panel'}
-            </button>
-            <span aria-hidden="true">·</span>
+            {currentUser?.role === 'admin' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigate('admin')}
+                  className={`hover:text-white cursor-pointer transition-colors ${
+                    activeTab === 'admin' ? 'text-amber-300 font-semibold' : ''
+                  }`}
+                >
+                  {language === 'hi' ? 'एडमिन पैनल' : 'Admin Panel'}
+                </button>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -167,7 +171,7 @@ function AppShell() {
         {activeTab === 'profile' && (
           <ProfileView onNavigate={navigate} onOpenAuth={() => setAuthOpen(true)} />
         )}
-        {activeTab === 'admin' && <AdminView />}
+        {activeTab === 'admin' && <AdminView onGoHome={() => navigate('home')} />}
       </main>
 
       {/* Quiet Footer */}

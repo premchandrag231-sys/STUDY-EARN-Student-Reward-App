@@ -101,7 +101,10 @@ interface AppContextValue {
     guardianEmail?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   recoverPassword: (email: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
-  switchDemoRole: (role: 'student' | 'admin') => void;
+  adminUnlocked: boolean;
+  verifyAdminPassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  lockAdminPanel: () => void;
+  changeAdminPassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
   updateProfile: (patch: Partial<Pick<StudentAccount, 'name' | 'publicAlias' | 'grade' | 'city' | 'soundEnabled'>> & { guardian?: Partial<StudentAccount['guardian']> }) => void;
   // Gameplay & Rewards
@@ -197,8 +200,8 @@ function makeDefaultAdminAccount(): StudentAccount {
     name: 'प्रशासक (Admin)',
     publicAlias: 'Study2Earn Admin',
     email: 'admin@study2earn.local',
-    passwordHash: 'demo_local_admin',
-    salt: 'demo_salt_a',
+    passwordHash: 'c8f1873e9791d688edc2473edfa84d3d205deea37ba5b98ed0a2070874da1e0c',
+    salt: 's2e_admin_9f3c7a1e',
     role: 'admin',
     grade: 'प्रबंधन',
     city: 'नई दिल्ली',
@@ -297,15 +300,25 @@ function loadInitialState(): PersistedState {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     if (!Array.isArray(parsed.accounts) || parsed.accounts.length === 0) return fallback;
-    const hydratedAccounts = parsed.accounts.map((acc) => ({
-      ...acc,
-      verifiedCashBalanceInr:
-        typeof acc.verifiedCashBalanceInr === 'number'
-          ? acc.verifiedCashBalanceInr
-          : acc.id === 'student_demo_1'
-            ? 500
-            : 0,
-    }));
+    const hydratedAccounts = parsed.accounts.map((acc) => {
+      const migratedAdmin =
+        acc.role === 'admin' && acc.passwordHash === 'demo_local_admin'
+          ? {
+              passwordHash: 'c8f1873e9791d688edc2473edfa84d3d205deea37ba5b98ed0a2070874da1e0c',
+              salt: 's2e_admin_9f3c7a1e',
+            }
+          : {};
+      return {
+        ...acc,
+        ...migratedAdmin,
+        verifiedCashBalanceInr:
+          typeof acc.verifiedCashBalanceInr === 'number'
+            ? acc.verifiedCashBalanceInr
+            : acc.id === 'student_demo_1'
+              ? 500
+              : 0,
+      };
+    });
     return {
       ...fallback,
       ...parsed,
@@ -331,6 +344,9 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(false);
+  const [adminFailedAttempts, setAdminFailedAttempts] = useState<number>(0);
+  const [adminLockUntil, setAdminLockUntil] = useState<number>(0);
 
   const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
     const id = createId('toast');
@@ -381,17 +397,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!found) {
       return { ok: false, error: 'यह ईमेल पंजीकृत नहीं है।' };
     }
-    // Allow demo shortcuts with explicit known demo passwords
-    const isDemoPass =
-      (found.email === 'student@study2earn.local' && password === 'student123') ||
-      (found.email === 'admin@study2earn.local' && password === 'admin123');
 
-    if (!isDemoPass) {
-      const hash = await hashPassword(password, found.salt);
-      if (hash !== found.passwordHash) {
-        return { ok: false, error: 'पासवर्ड गलत है। कृपया पुनः प्रयास करें।' };
+    const hash = await hashPassword(password, found.salt);
+    const isLegacyDemoStudent =
+      found.role === 'student' &&
+      found.passwordHash === 'demo_local_student' &&
+      password === 'student123';
+
+    if (hash !== found.passwordHash && !isLegacyDemoStudent) {
+      if (found.role === 'admin') {
+        setState((prev) => ({
+          ...prev,
+          fraudAlerts: [
+            {
+              id: createId('alert'),
+              studentId: 'admin_auth_guard',
+              studentAlias: 'Admin Login Guard',
+              reason: 'गलत एडमिन पासवर्ड प्रयास',
+              severity: 'high',
+              details: 'प्रशासक खाते में अमान्य पासवर्ड से लॉगिन का प्रयास हुआ।',
+              timestamp: new Date().toISOString(),
+              resolved: false,
+            },
+            ...prev.fraudAlerts,
+          ],
+        }));
       }
+      return { ok: false, error: 'पासवर्ड गलत है। कृपया पुनः प्रयास करें।' };
     }
+
+    // Always require explicit second password gate inside Admin Panel
+    setAdminUnlocked(false);
     setState((prev) => ({ ...prev, activeAccountId: found.id }));
     pushToast(`स्वागत है, ${found.name}!`, 'success');
     soundFx.coin();
@@ -513,6 +549,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!target) {
       return { ok: false, error: 'इस ईमेल से जुड़ा कोई खाता नहीं मिला।' };
     }
+    if (target.role === 'admin') {
+      return {
+        ok: false,
+        error: 'सुरक्षा नियम: प्रशासक पासवर्ड सार्वजनिक रिकवरी से नहीं बदला जा सकता। कृपया एडमिन पैनल के भीतर से बदलें।',
+      };
+    }
     if (newPassword.length < 6) {
       return { ok: false, error: 'नया पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।' };
     }
@@ -526,17 +568,87 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   }, [state.accounts, pushToast]);
 
-  const switchDemoRole = useCallback((role: 'student' | 'admin') => {
-    setState((prev) => {
-      const target = prev.accounts.find((a) => a.role === role);
-      if (!target) return prev;
-      return { ...prev, activeAccountId: target.id };
-    });
-    soundFx.click();
-    pushToast(role === 'admin' ? 'एडमिन डेमो पैनल सक्रिय किया गया।' : 'छात्र खाते पर स्विच किया गया।', 'info');
+  const verifyAdminPassword = useCallback(
+    async (password: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser || currentUser.role !== 'admin') {
+        return { ok: false, error: 'अनधिकृत पहुँच। केवल प्रशासक ही अनुमति प्राप्त हैं।' };
+      }
+      const now = Date.now();
+      if (adminLockUntil > now) {
+        const waitSec = Math.ceil((adminLockUntil - now) / 1000);
+        return { ok: false, error: `अधिक गलत प्रयासों के कारण पैनल लॉक है। कृपया ${waitSec} सेकंड बाद पुनः प्रयास करें।` };
+      }
+      const hash = await hashPassword(password, currentUser.salt);
+      if (hash !== currentUser.passwordHash) {
+        const nextAttempts = adminFailedAttempts + 1;
+        setAdminFailedAttempts(nextAttempts);
+        if (nextAttempts >= 5) {
+          setAdminLockUntil(Date.now() + 30000);
+          setAdminFailedAttempts(0);
+          setState((prev) => ({
+            ...prev,
+            fraudAlerts: [
+              {
+                id: createId('alert'),
+                studentId: 'admin_panel_lock',
+                studentAlias: 'Admin Panel Guard',
+                reason: 'एडमिन पैनल पर 5 बार गलत पासवर्ड प्रयास',
+                severity: 'high',
+                details: 'अस्थायी 30-सेकंड सुरक्षा लॉकआउट सक्रिय किया गया।',
+                timestamp: new Date().toISOString(),
+                resolved: false,
+              },
+              ...prev.fraudAlerts,
+            ],
+          }));
+          return { ok: false, error: '5 गलत प्रयास! सुरक्षा हेतु एडमिन पैनल 30 सेकंड के लिए लॉक कर दिया गया है।' };
+        }
+        return { ok: false, error: `गलत एडमिन पासवर्ड। शेष प्रयास: ${5 - nextAttempts}` };
+      }
+      setAdminFailedAttempts(0);
+      setAdminLockUntil(0);
+      setAdminUnlocked(true);
+      soundFx.correct();
+      pushToast('एडमिन पैनल सफलतापूर्वक अनलॉक किया गया।', 'success');
+      return { ok: true };
+    },
+    [currentUser, adminFailedAttempts, adminLockUntil, pushToast]
+  );
+
+  const lockAdminPanel = useCallback(() => {
+    setAdminUnlocked(false);
+    pushToast('एडमिन पैनल सुरक्षित रूप से लॉक किया गया।', 'info');
   }, [pushToast]);
 
+  const changeAdminPassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser || currentUser.role !== 'admin') {
+        return { ok: false, error: 'केवल प्रशासक पासवर्ड बदल सकते हैं।' };
+      }
+      const currentHash = await hashPassword(currentPassword, currentUser.salt);
+      if (currentHash !== currentUser.passwordHash) {
+        return { ok: false, error: 'वर्तमान पासवर्ड गलत है।' };
+      }
+      if (newPassword.length < 8) {
+        return { ok: false, error: 'नया एडमिन पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।' };
+      }
+      const salt = generateSalt();
+      const passwordHash = await hashPassword(newPassword, salt);
+      setState((prev) => ({
+        ...prev,
+        accounts: prev.accounts.map((a) =>
+          a.id === currentUser.id ? { ...a, salt, passwordHash } : a
+        ),
+      }));
+      soundFx.correct();
+      pushToast('एडमिन पासवर्ड सफलतापूर्वक बदल दिया गया।', 'success');
+      return { ok: true };
+    },
+    [currentUser, pushToast]
+  );
+
   const logout = useCallback(() => {
+    setAdminUnlocked(false);
     setState((prev) => ({ ...prev, activeAccountId: null }));
     pushToast('आप सफलतापूर्वक लॉग आउट हो गए हैं।', 'info');
   }, [pushToast]);
@@ -1277,7 +1389,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       login,
       register,
       recoverPassword,
-      switchDemoRole,
+      adminUnlocked,
+      verifyAdminPassword,
+      lockAdminPanel,
+      changeAdminPassword,
       logout,
       updateProfile,
       claimDailyCheckIn,
@@ -1322,7 +1437,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       login,
       register,
       recoverPassword,
-      switchDemoRole,
+      adminUnlocked,
+      verifyAdminPassword,
+      lockAdminPanel,
+      changeAdminPassword,
       logout,
       updateProfile,
       claimDailyCheckIn,
