@@ -1,0 +1,6 @@
+{
+  "name": "STUDY2EARN",
+  "description": "खेलें • सीखें • कमाएं • बढ़ें — छात्रों के लिए निःशुल्क शैक्षिक गेमिंग, रिवॉर्ड पॉइंट्स और सत्यापित छात्रवृत्ति सहायता प्लेटफॉर्म।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
